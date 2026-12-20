@@ -24,9 +24,12 @@ public partial class SettingsWindow : Window
         PositionBox.SelectedIndex = (int)s.Position;
         OffsetSlider.Value = s.ManualOffset;
         OffsetText.Text = $"{s.ManualOffset} px";
+        AutostartBox.IsChecked = Autostart.IsEnabled;
 
         _loading = false;
     }
+
+    private void Autostart_Click(object sender, RoutedEventArgs e) => Autostart.Set(AutostartBox.IsChecked == true);
 
     private void Save()
     {
