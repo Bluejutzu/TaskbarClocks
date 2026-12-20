@@ -1,0 +1,27 @@
+<Window x:Class="TaskbarClocks.TaskbarClockWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TaskbarClocks" Width="10" Height="10" Left="-10000" Top="-10000"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        AllowsTransparency="True"
+        Background="Transparent"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        Typography.NumeralAlignment="Tabular"
+        TextOptions.TextFormattingMode="Ideal">
+    <Border x:Name="Root" CornerRadius="6" Padding="6,0" Margin="0,4"
+            MouseEnter="Root_MouseEnter" MouseLeave="Root_MouseLeave">
+        <Border.Background>
+            <!-- almost-transparent so the whole area still catches the mouse -->
+            <SolidColorBrush x:Name="RootBrush" Color="#01000000" />
+        </Border.Background>
+        <Border.ContextMenu>
+            <ContextMenu>
+                <MenuItem Header="Settings" Click="Settings_Click" />
+                <MenuItem Header="Exit" Click="Exit_Click" />
+            </ContextMenu>
+        </Border.ContextMenu>
+        <StackPanel x:Name="ClocksPanel" Orientation="Horizontal" VerticalAlignment="Center" />
+    </Border>
+</Window>
