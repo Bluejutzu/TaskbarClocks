@@ -1,8 +1,16 @@
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
 namespace TaskbarClocks;
 
 public record City(string Name, string Country, string TimeZoneId)
 {
-    public string Display => $"{Name}, {Country}";
+    public string Display => Country.Length == 0 ? Name : $"{Name}, {Country}";
+    public ImageSource? Flag => Cities.FlagOf(Country);
+
+    public string LocalTime => Cities.FindZone(TimeZoneId) is { } tz
+        ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz).ToString(SettingsStore.Current.Use24Hour ? "HH:mm" : "h:mm tt")
+        : "";
 }
 
 public static class Cities
@@ -133,6 +141,49 @@ public static class Cities
         new("Zurich", "Switzerland", "Europe/Zurich"),
         new("UTC", "Coordinated Universal Time", "Etc/UTC"),
     ];
+
+    // every time zone windows knows about, for places that aren't in the list above
+    public static readonly City[] Zones = [.. TimeZoneInfo.GetSystemTimeZones().Select(z => new City(z.DisplayName, "", z.Id))];
+
+    private static readonly Dictionary<string, string> CountryCodes = new()
+    {
+        ["Afghanistan"] = "af", ["Algeria"] = "dz", ["Argentina"] = "ar", ["Australia"] = "au", ["Austria"] = "at",
+        ["Bangladesh"] = "bd", ["Belarus"] = "by", ["Belgium"] = "be", ["Brazil"] = "br", ["Bulgaria"] = "bg",
+        ["Canada"] = "ca", ["Chile"] = "cl", ["China"] = "cn", ["Colombia"] = "co", ["Cuba"] = "cu",
+        ["Czechia"] = "cz", ["Denmark"] = "dk", ["Egypt"] = "eg", ["Estonia"] = "ee", ["Ethiopia"] = "et",
+        ["Finland"] = "fi", ["France"] = "fr", ["Germany"] = "de", ["Ghana"] = "gh", ["Greece"] = "gr",
+        ["Hungary"] = "hu", ["Iceland"] = "is", ["India"] = "in", ["Indonesia"] = "id", ["Iran"] = "ir",
+        ["Iraq"] = "iq", ["Ireland"] = "ie", ["Israel"] = "il", ["Italy"] = "it", ["Japan"] = "jp",
+        ["Kazakhstan"] = "kz", ["Kenya"] = "ke", ["Kuwait"] = "kw", ["Latvia"] = "lv", ["Lebanon"] = "lb",
+        ["Lithuania"] = "lt", ["Malaysia"] = "my", ["Mexico"] = "mx", ["Morocco"] = "ma", ["Nepal"] = "np",
+        ["Netherlands"] = "nl", ["New Zealand"] = "nz", ["Nigeria"] = "ng", ["Norway"] = "no", ["Pakistan"] = "pk",
+        ["Peru"] = "pe", ["Philippines"] = "ph", ["Poland"] = "pl", ["Portugal"] = "pt", ["Puerto Rico"] = "pr",
+        ["Qatar"] = "qa", ["Romania"] = "ro", ["Russia"] = "ru", ["Saudi Arabia"] = "sa", ["Serbia"] = "rs",
+        ["Singapore"] = "sg", ["South Africa"] = "za", ["South Korea"] = "kr", ["Spain"] = "es", ["Sweden"] = "se",
+        ["Switzerland"] = "ch", ["Taiwan"] = "tw", ["Thailand"] = "th", ["Turkey"] = "tr", ["Ukraine"] = "ua",
+        ["United Arab Emirates"] = "ae", ["United Kingdom"] = "gb", ["United States"] = "us", ["Uruguay"] = "uy",
+        ["Uzbekistan"] = "uz", ["Venezuela"] = "ve", ["Vietnam"] = "vn",
+    };
+
+    private static readonly Dictionary<string, ImageSource> FlagCache = [];
+
+    public static ImageSource? FlagOf(string country)
+    {
+        if (!CountryCodes.TryGetValue(country, out var code))
+            return null;
+
+        if (!FlagCache.TryGetValue(code, out var flag))
+            FlagCache[code] = flag = new BitmapImage(new Uri($"pack://application:,,,/TaskbarClocks;component/Flags/{code}.png"));
+        return flag;
+    }
+
+    // saved clocks only keep a time zone and a label, so work the country out from those
+    public static ImageSource? FlagFor(ClockEntry entry)
+    {
+        var city = All.FirstOrDefault(c => c.TimeZoneId == entry.TimeZoneId && c.Name == entry.Label)
+            ?? All.FirstOrDefault(c => c.TimeZoneId == entry.TimeZoneId);
+        return city == null ? null : FlagOf(city.Country);
+    }
 
     private static readonly Dictionary<string, TimeZoneInfo?> Cache = [];
 

@@ -1,4 +1,7 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
@@ -8,7 +11,8 @@ namespace TaskbarClocks;
 public partial class App : Application
 {
     private Mutex? _instanceMutex;
-    private TaskbarClockWindow? _widget;
+    private readonly Dictionary<IntPtr, TaskbarClockWindow> _widgets = []; // one per taskbar
+    private DispatcherTimer? _syncTimer;
     private SettingsWindow? _settingsWindow;
     private Forms.NotifyIcon? _trayIcon;
     private bool _exiting;
@@ -35,43 +39,86 @@ public partial class App : Application
 
         SettingsStore.Load();
         SetupTrayIcon();
-        CreateWidget();
+        SyncWidgets();
+
+        // picks up monitors being plugged in, and explorer restarting (which takes our windows down with it)
+        _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _syncTimer.Tick += (_, _) => SyncWidgets();
+        _syncTimer.Start();
+        SettingsStore.Changed += () => Dispatcher.BeginInvoke(SyncWidgets);
     }
 
-    private void CreateWidget()
+    private void SyncWidgets()
     {
-        _widget = new TaskbarClockWindow();
-        _widget.Closed += (_, _) =>
+        if (_exiting) return;
+        var wanted = Taskbars.Selected(SettingsStore.Current.Monitor);
+
+        foreach (var taskbar in _widgets.Keys.Except(wanted).ToList())
         {
-            // explorer restarting takes our window down with the taskbar, so bring it back
-            if (_exiting) return;
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-            timer.Tick += (_, _) =>
+            var old = _widgets[taskbar];
+            _widgets.Remove(taskbar);
+            old.Close();
+        }
+
+        foreach (var taskbar in wanted)
+        {
+            if (_widgets.ContainsKey(taskbar)) continue;
+
+            var widget = new TaskbarClockWindow(taskbar);
+            widget.Closed += (_, _) =>
             {
-                timer.Stop();
-                if (!_exiting) CreateWidget();
+                if (_widgets.GetValueOrDefault(taskbar) == widget)
+                    _widgets.Remove(taskbar);
             };
-            timer.Start();
-        };
+            _widgets[taskbar] = widget;
+        }
     }
 
     private void SetupTrayIcon()
     {
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Settings", null, (_, _) => OpenSettings());
-        menu.Items.Add("Exit", null, (_, _) => ExitApp());
-
         _trayIcon = new Forms.NotifyIcon
         {
             Icon = CreateTrayIcon(),
             Text = "Taskbar Clocks",
-            ContextMenuStrip = menu,
             Visible = true,
         };
-        _trayIcon.MouseClick += (_, e) =>
+        _trayIcon.MouseUp += (_, e) =>
         {
             if (e.Button == Forms.MouseButtons.Left) OpenSettings();
+            else if (e.Button == Forms.MouseButtons.Right) ShowMenu(null);
         };
+    }
+
+    // same menu for the widget and the tray icon, using the built-in Windows 11 look for the current theme
+    public void ShowMenu(UIElement? target)
+    {
+        string theme = ClockStrip.IsTaskbarLight() ? "Light" : "Dark";
+        var fluent = new ResourceDictionary { Source = new Uri($"pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.{theme}.xaml") };
+
+        var menu = new ContextMenu
+        {
+            PlacementTarget = target,
+            Placement = PlacementMode.MousePoint,
+        };
+        menu.Resources.MergedDictionaries.Add(fluent);
+        if (fluent[typeof(ContextMenu)] is Style menuStyle)
+            menu.Style = menuStyle;
+
+        MenuItem Item(string text, string glyph, Action action)
+        {
+            var item = new MenuItem
+            {
+                Header = text,
+                Icon = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14 },
+            };
+            item.Click += (_, _) => action();
+            return item;
+        }
+
+        menu.Items.Add(Item("Settings", "\uE713", OpenSettings));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Exit", "\uE7E8", ExitApp));
+        menu.IsOpen = true;
     }
 
     public void OpenSettings()
@@ -91,7 +138,9 @@ public partial class App : Application
     public void ExitApp()
     {
         _exiting = true;
-        _widget?.Close();
+        _syncTimer?.Stop();
+        foreach (var widget in _widgets.Values.ToList())
+            widget.Close();
         if (_trayIcon != null)
         {
             _trayIcon.Visible = false;
